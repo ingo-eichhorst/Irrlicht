@@ -108,6 +108,23 @@ func TestAccountReader_ConfigDirRootUsesItsOwnIdentityFile(t *testing.T) {
 	}
 }
 
+// The two homes that ReadHomeAccount can give (issue #2410). Claude Code keeps the login
+// of a folder that it is told apart from the default one's, so the default is not told.
+func TestConfigDirOf(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	own := filepath.Join(home, ".claude-work")
+	for identity, want := range map[string]string{
+		filepath.Join(home, ".claude.json"):            "",
+		filepath.Join(own, ".claude.json"):             own,
+		filepath.Join(home, ".claude", ".claude.json"): filepath.Join(home, ".claude"),
+	} {
+		if got := ConfigDirOf(identity); got != want {
+			t.Errorf("ConfigDirOf(%s) = %q, want %q", identity, got, want)
+		}
+	}
+}
+
 func TestAccountReader_OutsideTheWatchedRootIsNotAttributed(t *testing.T) {
 	_, _ = rig(t, identityJSON)
 	for _, p := range []string{"", "/elsewhere/projects/x/s.jsonl", filepath.Join(os.Getenv("HOME"), ".claude", "x.jsonl"), filepath.Join(os.Getenv("HOME"), ".claude", "projects")} {

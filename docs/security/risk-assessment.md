@@ -183,7 +183,7 @@ L low, I high.
   | Source | What is read | Used for |
   |---|---|---|
   | Codex `auth.json` | `auth_mode` and `tokens.account_id` only (`core/adapters/inbound/agents/codex/account.go:23`; `TestAccountReader_AllowlistKeepsOnlyTheNamedFields`, `core/adapters/inbound/agents/codex/account_test.go:167`) | Naming the account a quota belongs to |
-  | `~/.claude.json` | Account id and plan type only (`core/adapters/inbound/agents/claudecode/account.go:26`; `TestAccountReader_AllowlistKeepsOnlyTheNamedFields`, `core/adapters/inbound/agents/claudecode/account_test.go:74`) | The same |
+  | `~/.claude.json` | Account id and plan type only (`core/adapters/inbound/agents/claudecode/account.go:30`; `TestAccountReader_AllowlistKeepsOnlyTheNamedFields`, `core/adapters/inbound/agents/claudecode/account_test.go:74`) | The same |
   | Pi `auth.json` | Entry type and account id (`core/application/services/quotainherit.go:400`) | The same |
   | OpenCode `auth.json` | Entry type, and the account id claim inside the access token; the token is decoded and dropped (`core/application/services/quotainherit.go:438`) | The same |
   | Muse `auth.json` or Keychain item | The OAuth token (`core/adapters/outbound/museaccountapi/credential_keychain_darwin.go:59`) | Sent to `api.meta.ai` |
@@ -237,6 +237,24 @@ L low, I high.
   `core/adapters/outbound/antigravityusage/program_test.go:109`). Only a person can grant
   this permission (`TestAntigravityPlan_GrantAllGrantsNothing`,
   `core/cmd/irrlichd/antigravityusage_effects_test.go:270`).
+- `claude`, the user's own Claude Code, is run for the weekly limits per model, and
+  Irrlicht reads no login of it: Claude Code asks Anthropic itself. It is found in
+  fixed directories and not through `PATH`
+  (`core/adapters/outbound/claudeusage/installed.go:23`;
+  `TestInstalledClaude_LooksInFixedFoldersOnly`,
+  `core/adapters/outbound/claudeusage/program_test.go:315`). It gets a fixed list of
+  environment variables, no API key among them, and a fixed command line with which it
+  loads no settings, no hook and no tool
+  (`core/adapters/outbound/claudeusage/program.go:37`, line 71;
+  `TestProgram_AsksOneQuestion`,
+  `core/adapters/outbound/claudeusage/program_test.go:82`). It starts in an empty folder
+  below Irrlicht's own. Of its answer only the limits for single models are kept, and
+  nothing it prints is in an error (`TestKeep_TheRecordedAnswer`,
+  `core/adapters/outbound/claudeusage/answer_test.go:32`;
+  `TestProgram_FailuresSayWhyAndRepeatNothing`,
+  `core/adapters/outbound/claudeusage/program_test.go:171`). Only a person can grant
+  this permission (`TestClaudeModelLimits_GrantAllGrantsNothing`,
+  `core/cmd/irrlichd/claudeusage_effects_test.go:318`).
 - The cookie query selects the named cookies and nothing else
   (`TestRead_SelectsOnlyTheSelectedCookies`,
   `core/adapters/outbound/chromecookies/store_test.go:66`;
@@ -325,7 +343,7 @@ L medium, I medium.
   `core/adapters/inbound/agents/transcript_fuzz_test.go:73`;
   `FuzzDecodeConfined`,
   `core/adapters/inbound/agents/hookjson/fuzz_test.go:20`; `FuzzQuotaResponse`,
-  `core/adapters/outbound/accountquota/responses_fuzz_test.go:56`). Their seeds
+  `core/adapters/outbound/accountquota/responses_fuzz_test.go:64`). Their seeds
   run in every `go test`; `.github/workflows/fuzz.yml` mutates them every night
   for four minutes each. An adapter without a seed fails the test. The first runs
   on 2026-12-27, between 20 and 70 seconds per target, found nothing.
@@ -573,6 +591,20 @@ that is only open, after the grant and after each start of the daemon.
 The links are in the [provider catalog](../providers/catalog.md), "Antigravity,
 for #2366".
 
+Claude's weekly limits per model are not in the table for the same reason: Irrlicht
+runs the user's own Claude Code and sends nothing itself. Anthropic's terms forbid
+other programs to handle Claude Code's login, which Irrlicht never sees. Anthropic
+calls the request experimental, and says that the address behind it is rate limited,
+so `claude` runs at most every 5 minutes for one account, also after a failure, and
+only while a session of that account is in use
+(`TestClaudeModelLimits_TheIntervalHoldsAfterAFailureAndAGrant`,
+`core/application/services/claudemodellimits_test.go:267`;
+`TestClaudeModelLimits_ClaudeRunsOnlyWhileASessionIsInUse`, line 246). Its permission
+names the command and says that the request is experimental
+(`core/adapters/outbound/claudeusage/permission.go:23`). The source is in the
+[provider catalog](../providers/catalog.md), "Claude's weekly limits per model, for
+#2410".
+
 A provider could change or block the address, or treat the call as a breach of
 its terms and act against the user's account. The terms were read on the same
 days, by a coding agent and not by a lawyer; of Kimi's, only the community
@@ -608,7 +640,7 @@ the state that T1 and T7 describe.
   `core/application/services/metadata_enricher.go:165`. What is left is a fixed
   list of fields, and a field added later fails a test until someone decides
   about it (`TestDropText_LeavesNoUnlistedText`,
-  `core/domain/session/numbers_only_test.go:102`; for the ledgers on
+  `core/domain/session/numbers_only_test.go:104`; for the ledgers on
   disk `TestDropText_LeavesNoUnlistedLedgerText`,
   `core/adapters/outbound/metrics/ledger_text_test.go:41`).
 - A real daemon is run with one listed and one open folder and the same
@@ -621,7 +653,7 @@ the state that T1 and T7 describe.
 - What stays of a session and its subagents after their end is a fixed list of
   figures with the names of the models
   (`TestUsageSnapshot_TakesNoUnlistedText`,
-  `core/domain/session/numbers_only_test.go:142`).
+  `core/domain/session/numbers_only_test.go:144`).
 - Doubt counts as covered: a folder that is not known yet, a parent session
   that cannot be found and a list that cannot be read
   (`TestNumbersOnlyGate_Reasons`,

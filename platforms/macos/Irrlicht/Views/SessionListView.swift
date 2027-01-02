@@ -689,6 +689,9 @@ struct SessionListView: View {
         let session: SessionState
         let imminent: RateLimitWindowInfo?
         let totalCostUSD: Double
+        /// The weekly limits that the account has for the models its sessions run
+        /// on, by name (#2410).
+        let modelLimits: [ModelLimitInfo]
     }
 
     /// All chips to render, one per confirmed account plus one per provider
@@ -745,6 +748,8 @@ struct SessionListView: View {
         var imminent: RateLimitWindowInfo?
         var totalCostUSD: Double
         var mode: QuotaMode
+        /// By model name; `mergeModelLimits` fills it.
+        var modelLimits: [String: ModelLimitInfo] = [:]
         /// True when any window's resetsAt is at or before now — the
         /// snapshot describes a window the provider has rolled over
         /// without us seeing a fresh tick. Surfaced via dimmer chip
@@ -761,7 +766,8 @@ struct SessionListView: View {
                 snapshot: snapshot,
                 session: session,
                 imminent: imminent,
-                totalCostUSD: totalCostUSD
+                totalCostUSD: totalCostUSD,
+                modelLimits: modelLimits.values.sorted { $0.name < $1.name }
             )
         }
     }
@@ -851,6 +857,16 @@ struct SessionListView: View {
                 mode: mode,
                 isStale: snapIsStale
             )
+        }
+        mergeModelLimits(session.metrics?.modelLimits ?? [], into: &buckets[key], now: now)
+    }
+
+    /// Keeps the newer of two answers about one model, and none that was reset since
+    /// (#2410). Mirrors the web's `withModelLimits`.
+    private static func mergeModelLimits(_ limits: [ModelLimitInfo], into bucket: inout ChipBucket?, now: Date) {
+        for limit in limits where limit.window.resetsAt > now {
+            if let known = bucket?.modelLimits[limit.name], known.sampledAt >= limit.sampledAt { continue }
+            bucket?.modelLimits[limit.name] = limit
         }
     }
 
@@ -1009,11 +1025,7 @@ struct SessionListView: View {
                             .lineLimit(1)
                             .frame(minWidth: density.usageMinWidth, alignment: .leading)
                     } else {
-                        VStack(alignment: .leading, spacing: 1) {
-                            ForEach(d.snapshot.windows, id: \.windowMinutes) { window in
-                                QuotaWindowRow(window: window, density: density)
-                            }
-                        }
+                        QuotaWindowRows(windows: d.snapshot.windows, modelLimits: d.modelLimits, density: density)
                     }
                 case .usage:
                     if let balance = QuotaBalance.bodyLines(d.snapshot, density: density) {
@@ -1158,35 +1170,11 @@ struct SessionListView: View {
         if let failure = Self.retrievalFailureLine(d.snapshot) { lines.append(failure) }
         switch d.mode {
         case .subscription:
-            for w in d.snapshot.windows {
-                // Provider data is integer-precision (any decimals are
-                // floating-point noise from a JSON marshal/unmarshal
-                // round-trip on the daemon side, e.g. 7.000000000000001
-                // for a value the provider reported as 7). Render as
-                // whole percent so the tooltip matches the chip body.
-                //
-                // Line template:
-                //   <window>: <used>% used · <pace verdict> · resets in <when>
-                //
-                // The earlier shape included an explicit "pace 42%
-                // (behind by 26pt)" suffix that grew long enough to
-                // wrap mid-parenthesis at the macOS tooltip width.
-                // The pace percent is redundant — the delta is the
-                // load-bearing signal — so we drop it and put the
-                // verdict inline, no parentheses.
-                let used = Int(w.usedPercent.rounded())
-                let label = Self.quotaWindowLabel(w.windowMinutes)
-                let resets = QuotaResetFormat.timeUntil(w.resetsAt, now: now)
-                var line = "\(label): \(used)% used · resets in \(resets)"
-                if let pace = Self.quotaPacePercent(w, now: now) {
-                    let delta = used - Int(pace.rounded())
-                    let verdict: String
-                    if delta > 0 { verdict = "\(delta)pt over pace" }
-                    else if delta < 0 { verdict = "\(-delta)pt under pace" }
-                    else { verdict = "on pace" }
-                    line = "\(label): \(used)% used · \(verdict) · resets in \(resets)"
-                }
-                lines.append(line)
+            lines += d.snapshot.windows.map {
+                Self.windowTooltipLine($0, label: Self.quotaWindowLabel($0.windowMinutes), now: now)
+            }
+            lines += d.modelLimits.map {
+                Self.windowTooltipLine($0.window, label: "\($0.name) (\(Self.quotaWindowLabel($0.window.windowMinutes)))", now: now)
             }
             if let eta = d.session.metrics?.rateLimitForecastEta {
                 lines.append("Projected cap: \(clock(eta))")
@@ -1200,6 +1188,36 @@ struct SessionListView: View {
             lines.append("⚠️ rate limit reached: \(reached)")
         }
         return lines
+    }
+
+    /// One window's line in the tooltip.
+    private static func windowTooltipLine(_ w: RateLimitWindowInfo, label: String, now: Date) -> String {
+        // Provider data is integer-precision (any decimals are
+        // floating-point noise from a JSON marshal/unmarshal
+        // round-trip on the daemon side, e.g. 7.000000000000001
+        // for a value the provider reported as 7). Render as
+        // whole percent so the tooltip matches the chip body.
+        //
+        // Line template:
+        //   <window>: <used>% used · <pace verdict> · resets in <when>
+        //
+        // The earlier shape included an explicit "pace 42%
+        // (behind by 26pt)" suffix that grew long enough to
+        // wrap mid-parenthesis at the macOS tooltip width.
+        // The pace percent is redundant — the delta is the
+        // load-bearing signal — so we drop it and put the
+        // verdict inline, no parentheses.
+        let used = Int(w.usedPercent.rounded())
+        let resets = QuotaResetFormat.timeUntil(w.resetsAt, now: now)
+        guard let pace = Self.quotaPacePercent(w, now: now) else {
+            return "\(label): \(used)% used · resets in \(resets)"
+        }
+        let delta = used - Int(pace.rounded())
+        let verdict: String
+        if delta > 0 { verdict = "\(delta)pt over pace" }
+        else if delta < 0 { verdict = "\(-delta)pt under pace" }
+        else { verdict = "on pace" }
+        return "\(label): \(used)% used · \(verdict) · resets in \(resets)"
     }
 
     /// `static` + non-private since #1675 so the extracted `QuotaWindowRow`

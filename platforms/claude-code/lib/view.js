@@ -25,7 +25,7 @@ export function buildView(payload, { hostPort, hereSessionId, nowMs }) {
   return {
     status: 'ok',
     hostPort,
-    quota: quotaView(bucket, nowMs),
+    quota: quotaView(bucket, nowMs, current),
     sections: sessionSections(payload, hereSessionId),
     dayCost: formatUsd(dayCostUSD(payload)),
   };

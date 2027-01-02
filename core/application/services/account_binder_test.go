@@ -333,3 +333,27 @@ func TestAccountBinder_SameRefNewerMtimeKeepsSince(t *testing.T) {
 		t.Errorf("Since = %d, want 50 (same account, newer mtime)", got.Since)
 	}
 }
+
+// TestAccountBinder_LosingTheAccountTakesItsModelLimits (#2410): the limits per model
+// are the account's, so they go in the pass that no longer confirms it, and stay in
+// one that does.
+func TestAccountBinder_LosingTheAccountTakesItsModelLimits(t *testing.T) {
+	rig := newBinderRig(100)
+	rig.now = 1000
+	rig.r.set("acct-A", 50)
+	s := snapState(900, nil)
+	s.Metrics.ModelLimits = []session.ModelLimit{{Name: "Fable"}}
+	rig.b.Stamp(s)
+	requireRef(t, s, "acct-A", "ref = %q, want acct-A")
+	if len(s.Metrics.ModelLimits) != 1 {
+		t.Fatal("a pass that confirms the account dropped its limits")
+	}
+	rig.r.set("acct-B", 1100)
+	rig.now = 1200
+	s.Metrics.RateLimit = &session.RateLimitSnapshot{SampledAt: 1150}
+	rig.b.Stamp(s)
+	requireRef(t, s, "", "ref = %q, want none after a switch")
+	if s.Metrics.ModelLimits != nil {
+		t.Errorf("the limits of the earlier account are still shown: %+v", s.Metrics.ModelLimits)
+	}
+}
