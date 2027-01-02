@@ -31,7 +31,7 @@ func TestHistorySwitchStartValue(t *testing.T) {
 		"environment that cannot be read":    {"offf", "", false, envRelayHistory},
 		"kept off":                           {"", `{"share":false}`, false, ""},
 		"kept on":                            {"", `{"share":true}`, true, ""},
-		"environment 1 over kept off":        {"1", `{"share":false}`, true, ""},
+		"kept off wins over environment 1":   {"1", `{"share":false}`, false, ""},
 		"environment 0 over kept on":         {"0", `{"share":true}`, false, ""},
 		"a file that is not JSON":            {"", `share: false`, false, historySwitchFilename},
 		"a file without the value":           {"", `{}`, false, historySwitchFilename},

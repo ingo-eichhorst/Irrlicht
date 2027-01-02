@@ -406,6 +406,11 @@ func (f *Forwarder) forwardLoop(ctx context.Context, conn *websocket.Conn, ch ch
 				return err
 			}
 		case <-due:
+			// Without this a stopped forwarder could send on: select picks any
+			// case that is ready.
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			var wait time.Duration
 			if len(ch) == 0 {
 				var err error
@@ -422,14 +427,12 @@ func (f *Forwarder) forwardLoop(ctx context.Context, conn *websocket.Conn, ch ch
 // one after it: none while there is more, else until the log is looked at again.
 func (f *Forwarder) sendUsageLog(conn *websocket.Conn, usage *usageLogSender) (wait time.Duration, err error) {
 	frame, readErr := usage.next()
-	if readErr != nil {
-		f.logError(fmt.Sprintf("cannot read the cost log for the relay, next try in %s: %v", f.usageLogEvery, readErr))
-	}
 	if frame == nil {
 		return f.usageLogEvery, nil
 	}
 	if readErr != nil {
-		wait = f.usageLogEvery
+		wait = usage.pause(f.usageLogEvery)
+		f.logError(fmt.Sprintf("cannot read the cost log for the relay, next try in %s: %v", wait, readErr))
 	}
 	return wait, f.write(conn, *frame)
 }

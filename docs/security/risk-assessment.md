@@ -87,7 +87,7 @@ L medium, I high.
   `core/pkg/daemonaddr/daemonaddr_test.go:41`). A malformed value falls back to
   loopback (`TestResolveBindAddr`, `core/pkg/daemonaddr/daemonaddr_test.go:48`).
 - When the macOS app starts the daemon, it passes a loopback address:
-  `platforms/macos/Irrlicht/Managers/DaemonManager.swift:225`.
+  `platforms/macos/Irrlicht/Managers/DaemonManager.swift:233`.
 - Over TCP, the daemon answers only requests whose `Host` names it: a loopback
   name, the address it is bound to, the IP address the request arrived on, or a
   name listed in `IRRLICHT_ALLOWED_HOSTS`. Any other gets `403`:
@@ -356,10 +356,10 @@ L low with tokens on and medium without, I high.
   switch nobody has used (`testHistoryChoiceIsSentOnlyOnceTheUserMadeOne`,
   `platforms/macos/Tests/PublishClientTests.swift:34`).
 - The relay keeps that history in memory only, drops it with the connection, and
-  bounds it (`core/cmd/irrlichtrelay/usage_store.go:29`; `TestRelayHistoryIsNeverOnDisk`,
-  `core/cmd/irrlichtrelay/usage_log_test.go:915`;
-  `TestRelayHistoryDropsRowsWithTheConnection`, line 602;
-  `TestUsageStoreLimits`, line 668).
+  bounds it (`core/cmd/irrlichtrelay/usage_store.go:34`; `TestRelayHistoryIsNeverOnDisk`,
+  `core/cmd/irrlichtrelay/usage_log_test.go:1047`;
+  `TestRelayHistoryDropsRowsWithTheConnection`, line 621;
+  `TestUsageStoreLimits`, line 687).
 - The relay listens on loopback by default: `core/cmd/irrlichtrelay/serve_flags.go:78`
   (`TestServeFlagDefaults`, `core/cmd/irrlichtrelay/serve_defaults_test.go:9`).
 - Without tokens it refuses to start on any other address, unless it is given
@@ -372,7 +372,7 @@ L low with tokens on and medium without, I high.
   (`TestOriginChecker`, `core/cmd/irrlichtrelay/hub_test.go:547`;
   `TestDefaultFlagsAcceptLoopbackOriginsOnly`, line 586). The same rule decides
   which page may read the history (`core/cmd/irrlichtrelay/history_handler.go:30`;
-  `TestRelayHistoryOrigins`, `core/cmd/irrlichtrelay/usage_log_test.go:845`).
+  `TestRelayHistoryOrigins`, `core/cmd/irrlichtrelay/usage_log_test.go:977`).
 - A refused token leaves a line in the relay's log, without the token
   (`TestRefusedTokenIsLoggedWithoutTheToken`,
   `core/cmd/irrlichtrelay/refusal_log_test.go:53`).
@@ -389,7 +389,7 @@ L low with tokens on and medium without, I high.
 - A token sees its own workspace only (`TestWorkspaceIsolation`,
   `core/cmd/irrlichtrelay/hub_test.go:476`). That holds for the history and the
   names of machines too (`TestRelayHistoryOneWorkspaceNeverSeesAnother`,
-  `core/cmd/irrlichtrelay/usage_log_test.go:522`).
+  `core/cmd/irrlichtrelay/usage_log_test.go:541`).
 - Pairing and enrollment codes expire after 10 minutes, and 10 wrong tries in a
   minute lock redemption (`core/pkg/onetimecode/onetimecode.go:53`, line 63;
   `TestEnrollRedeemFailureWindowAnswers429ThroughRoute`,

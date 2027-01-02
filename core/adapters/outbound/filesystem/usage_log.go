@@ -186,11 +186,34 @@ func snapshotRowOf(r outbound.UsageRow) snapshotRow {
 	}
 }
 
+// ErrTooManyValues is CostSeriesOf's answer to a query that is too fine for the
+// number of names it is grouped by.
+var ErrTooManyValues = errors.New("the series would have too many values")
+
+// countKeys counts the names on q's group axis in the rows of its window.
+func countKeys(q outbound.SeriesQuery, logs map[string][]outbound.UsageRow) int {
+	keys := map[string]bool{}
+	for name, rows := range logs {
+		for _, r := range rows {
+			if r.TS >= q.Start && r.TS < q.End {
+				keys[rowKey(snapshotRowOf(r), q.Group, name)] = true
+			}
+		}
+	}
+	return len(keys)
+}
+
 // CostSeriesOf answers q from rows held in memory, keyed by the name of the log
 // they came from. It is CostTracker.CostSeries with another source of rows: for
 // the rows of a whole cost directory both give the same result to the last bit,
 // because the logs are added up in the order os.ReadDir lists their files.
-func CostSeriesOf(q outbound.SeriesQuery, logs map[string][]outbound.UsageRow) (*outbound.CostSeriesResult, error) {
+//
+// It gives ErrTooManyValues when the result would have more than maxValues
+// values, buckets without one included: those are allocated too.
+func CostSeriesOf(q outbound.SeriesQuery, logs map[string][]outbound.UsageRow, maxValues int) (*outbound.CostSeriesResult, error) {
+	if _, starts := q.Buckets(); countKeys(q, logs) > maxValues/max(len(starts), 1) {
+		return nil, ErrTooManyValues
+	}
 	names := make([]string, 0, len(logs))
 	for name := range logs {
 		names = append(names, name)

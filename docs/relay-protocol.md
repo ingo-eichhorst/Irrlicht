@@ -1,7 +1,8 @@
 # Relay wire protocol (v0)
 
-The relay link lets an `irrlichd` daemon push its session events to a standalone
-`irrlichtrelay` server, which fans them out to macOS and web clients. The daemon
+The relay link lets an `irrlichd` daemon push its session events, and its usage
+history unless that is turned off, to a standalone `irrlichtrelay` server, which
+serves them to macOS and web clients. The daemon
 pushes **out** to the relay, so it needs no inbound reachability (works behind
 NAT). Traffic is **one-way**: session state flows daemon → relay → client, and
 nothing a client sends reaches a daemon. A `control` frame ran the other way
@@ -133,11 +134,17 @@ messages of the live channel are the small state strip of each session.
   daemon's token. The rows go when the connection ends, and they no longer count
   once the token is revoked. After a restart of the relay each daemon connects
   again and sends its log again.
-- **Limits:** 300,000 rows for one machine and 1,000,000 for the relay. Long
-  names count as further rows. A machine over the limit is reported as too much
-  history; its figures are never cut.
-- **A part that cannot be read** closes the log until the daemon opens it again,
-  because its rows would be missing from every sum.
+- **Limits:** 300,000 rows for one machine and 1,000,000 for the relay. Names
+  count as further rows, by the memory they take. A machine over the limit is
+  reported as too much history; its figures are never cut. It stays so until its
+  daemon opens the log again, which a connection does only at its start and after
+  a read error.
+- **A part that cannot be read**, or that has a cost or CO2 beyond 10^15, closes
+  the log until the daemon opens it again, because its rows would be missing from
+  every sum.
+- **A cost log that the daemon cannot read** is withdrawn from the relay. The
+  daemon tries again after a minute, and waits twice as long after each further
+  failure, up to 64 minutes.
 
 ### `snapshot` (relay → client, after the ack)
 
@@ -249,10 +256,10 @@ Every machine of the workspace is listed, also one whose values are missing:
 | `offline` | not connected; `last_contact` says when it was |
 | `not_shared` | sharing the history is off on that machine |
 | `too_old` | its daemon cannot send a history |
-| `too_much` | more history than the relay keeps |
+| `too_much` | more history than the relay keeps, or more than 5,000,000 values (names times buckets) in this answer: ask for wider buckets |
 
 The relay remembers a machine that left for 30 days, by name, id and last
-contact, in memory only, and at most 1,000 of them. After a restart of the relay
+contact, in memory only, and at most 100 of them in a workspace. After a restart of the relay
 a machine is unknown until it connects again, so an answer cannot name it.
 
 Any other chart gets `400` with the reason, as its values cannot be added up over

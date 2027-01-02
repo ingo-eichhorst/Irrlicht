@@ -59,6 +59,9 @@ type hub struct {
 	// usage keeps the daemons' cost logs for GET /api/v1/history (#2385). It
 	// has a lock of its own.
 	usage *usageStore
+
+	// daemonTimeout is how long a daemon may be silent before it counts as gone.
+	daemonTimeout time.Duration
 }
 
 // pushHook is called at the hub's three observation seams: every
@@ -127,6 +130,8 @@ func newHubWithAuth(auth *authStore, allowedOrigins []string, lim limits) *hub {
 		ipConns:    make(map[string]int),
 		upgrader:   websocket.Upgrader{CheckOrigin: originChecker(allowedOrigins)},
 		usage:      newUsageStore(defaultUsageLimits()),
+
+		daemonTimeout: pongTimeout,
 	}
 }
 

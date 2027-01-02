@@ -127,6 +127,35 @@ final class DaemonManagerTests: XCTestCase {
         }
     }
 
+    /// A retry of an older setting must not arrive after a newer one: it would
+    /// turn on again what the user has just turned off (#2385).
+    func testALateRetryDoesNotBringBackAnOlderSetting() async {
+        let defaults = InMemoryDefaults()
+        defaults.set(true, forKey: "publishToRelay")
+        defaults.set(true, forKey: RelayHistorySharing.key)
+        let publisher = RefusingRelayPublisher()
+        let manager = DaemonManager(
+            publisher: publisher, defaults: defaults, keychain: KeychainSecrets(backend: InMemoryKeychainBackend()))
+        defer { manager.stop() }
+
+        func waitUntil(_ what: String, _ done: () -> Bool) async {
+            let start = Date()
+            while !done(), Date().timeIntervalSince(start) < 10 {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+            XCTAssertTrue(done(), "\(what): not within \(Date().timeIntervalSince(start)) s")
+        }
+        manager.publishSettingsDidChange()
+        await waitUntil("the first try") { !publisher.seen.isEmpty }
+        defaults.set(false, forKey: RelayHistorySharing.key)
+        manager.publishSettingsDidChange()
+        // Each setting that the daemon refuses is tried three times.
+        await waitUntil("three tries of the new setting") { publisher.seen.filter { $0 == false }.count == 3 }
+
+        let firstNew = publisher.seen.firstIndex(of: false) ?? 0
+        XCTAssertFalse(publisher.seen[firstNew...].contains(true), "history sent, in order: \(publisher.seen)")
+    }
+
     // MARK: - Bundle Path Tests
 
     func testBundledDaemonURLNilInTestHost() async {
@@ -180,5 +209,30 @@ final class DaemonManagerTests: XCTestCase {
         XCTAssertEqual(control.calls, [.probe], "adopting must neither kill nor spawn")
         XCTAssertTrue(manager.daemonRunning)
         XCTAssertNil(manager.currentProcessForTesting)
+    }
+}
+
+/// A daemon that does not take any setting. Keeps what each try said about the
+/// history.
+private final class RefusingRelayPublisher: RelayPublishing, @unchecked Sendable {
+    private let lock = NSLock()
+    private var tries: [Bool?] = []
+
+    var seen: [Bool?] {
+        lock.lock()
+        defer { lock.unlock() }
+        return tries
+    }
+
+    func publish(_ config: PublishClient.Config) async -> Bool {
+        record(config.history)
+        return false
+    }
+
+    /// Synchronous so the lock is never held across a suspension point.
+    private func record(_ history: Bool?) {
+        lock.lock()
+        defer { lock.unlock() }
+        tries.append(history)
     }
 }

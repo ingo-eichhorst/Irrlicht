@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
@@ -459,6 +460,24 @@ func empty(t *testing.T, m history.Machine) {
 	}
 }
 
+// TestRelayKeepsADaemonThatSends: a pong waits behind the log in the daemon's
+// send buffer, so on a slow line the frames are the only sign of life in time.
+func TestRelayKeepsADaemonThatSends(t *testing.T) {
+	r := newHistoryRelay(t)
+	r.hub.daemonTimeout = 2 * time.Second
+	_, token := r.token(t, "ws")
+	c := dialUsageDaemon(t, r, token, "d", "Machine", relay.UsageLogShared)
+	sendFrame(t, c, usageRows("s", 1, opened))
+	for start := time.Now(); time.Since(start) < 3*r.hub.daemonTimeout/2; time.Sleep(20 * time.Millisecond) {
+		if err := c.WriteJSON(usageRows("s", 1, nil)); err != nil {
+			t.Fatalf("closed %s after the start while frames came: %v", time.Since(start), err)
+		}
+	}
+	sendFrame(t, c, usageRows("s", 1, func(u *relay.UsageLog) { u.Complete = true }))
+	r.waitFor(t, token, storeTotal, "included", hasState("d", history.StateIncluded))
+	r.waitFor(t, token, storeTotal, "offline once it is silent", hasState("d", history.StateOffline))
+}
+
 func TestRelayHistoryNamesMissingMachines(t *testing.T) {
 	r := newHistoryRelay(t)
 	_, token := r.token(t, "ws")
@@ -667,9 +686,9 @@ func storeStates(t *testing.T, s *usageStore) map[string]history.Machine {
 
 func TestUsageStoreLimits(t *testing.T) {
 	t.Run("rows of a machine", func(t *testing.T) {
-		s, _ := storeWith(usageLimits{rowsPerMachine: 21, rowsPerRelay: 1000, remember: time.Hour, remembered: 10})
+		s, _ := storeWith(usageLimits{rowsPerMachine: 22, rowsPerRelay: 1000, valuesPerMachine: 1000, remember: time.Hour, remembered: 10})
 		big, small := s.connect("ws", "", hello("big")), s.connect("ws", "", hello("small"))
-		s.take(small, usageRows("s", 20, whole), nil) // 20 rows and one for the names
+		s.take(small, usageRows("s", 20, whole), nil) // 20 rows and two for the names
 		s.take(big, usageRows("s", 10, whole), nil)
 		s.take(big, usageRows("s", 11, nil), nil)
 		got := storeStates(t, s)
@@ -684,8 +703,8 @@ func TestUsageStoreLimits(t *testing.T) {
 		if got := storeStates(t, s)["big"]; got.State != history.StateTooMuch {
 			t.Errorf("a later part turned too_much into %q", got.State)
 		}
-		if s.size != 21 {
-			t.Errorf("the store counts %d, want only the small machine's 21", s.size)
+		if s.size != 22 {
+			t.Errorf("the store counts %d, want only the small machine's 22", s.size)
 		}
 		s.take(big, usageRows("s", 3, whole), nil)
 		if got := storeStates(t, s)["big"]; got.State != history.StateIncluded || got.Totals["s"] != 2 {
@@ -693,7 +712,7 @@ func TestUsageStoreLimits(t *testing.T) {
 		}
 	})
 	t.Run("rows of the relay", func(t *testing.T) {
-		s, _ := storeWith(usageLimits{rowsPerMachine: 100, rowsPerRelay: 30, remember: time.Hour, remembered: 10})
+		s, _ := storeWith(usageLimits{rowsPerMachine: 100, rowsPerRelay: 30, valuesPerMachine: 1000, remember: time.Hour, remembered: 10})
 		first, second := s.connect("ws", "", hello("first")), s.connect("other", "", hello("second"))
 		s.take(first, usageRows("s", 20, whole), nil)
 		s.take(second, usageRows("s", 20, whole), nil)
@@ -705,11 +724,49 @@ func TestUsageStoreLimits(t *testing.T) {
 		}
 	})
 	t.Run("names count by their length", func(t *testing.T) {
-		s, _ := storeWith(usageLimits{rowsPerMachine: 100, rowsPerRelay: 1000, remember: time.Hour, remembered: 10})
+		s, _ := storeWith(usageLimits{rowsPerMachine: 100, rowsPerRelay: 1000, valuesPerMachine: 1000, remember: time.Hour, remembered: 10})
 		l := s.connect("ws", "", hello("d"))
 		s.take(l, usageRows(strings.Repeat("n", 100*usageRowBytes), 1, whole), nil)
 		if got := storeStates(t, s)["d"]; got.State != history.StateTooMuch {
 			t.Errorf("one row with a name as long as 100 rows: state %q, want too_much", got.State)
+		}
+	})
+	t.Run("values of a calculation", func(t *testing.T) {
+		limits := usageLimits{rowsPerMachine: 100, rowsPerRelay: 1000, valuesPerMachine: 20, remember: time.Hour, remembered: 10}
+		s, _ := storeWith(limits)
+		s.take(s.connect("ws", "", hello("one")), usageRows("s", 5, whole), nil)
+		two := s.connect("ws", "", hello("two"))
+		s.take(two, usageRows("s", 5, opened), nil)
+		s.take(two, usageRows("t", 5, func(u *relay.UsageLog) { u.Complete = true }), nil)
+		for buckets, want := range map[int64]string{10: history.StateIncluded, 20: history.StateTooMuch} {
+			machines, err := s.answer("ws", outbound.SeriesQuery{
+				Start: storeStart, End: storeStart + buckets, BucketSeconds: 1, Group: "session", Metric: "cost",
+			}, func(string) bool { return false })
+			if err != nil || len(machines) != 2 {
+				t.Fatalf("answer: %+v, %v", machines, err)
+			}
+			if machines[0].State != history.StateIncluded || machines[1].State != want {
+				t.Errorf("%d buckets for one and for two names: states %q and %q, want included and %q",
+					buckets, machines[0].State, machines[1].State, want)
+			}
+			if want == history.StateTooMuch {
+				empty(t, machines[1])
+			}
+		}
+	})
+	t.Run("short names count too", func(t *testing.T) {
+		s, _ := storeWith(usageLimits{rowsPerMachine: 100, rowsPerRelay: 1000, valuesPerMachine: 1_000_000, remember: time.Hour, remembered: 10})
+		l := s.connect("ws", "", hello("d"))
+		u := usageRows("s", 60, whole)
+		for i := range 60 {
+			for _, column := range [][]int{u.Rows.Project, u.Rows.Branch, u.Rows.Provider, u.Rows.Model, u.Rows.Session} {
+				column[i] = len(u.Names)
+				u.Names = append(u.Names, fmt.Sprint("n", len(u.Names)))
+			}
+		}
+		s.take(l, u, nil)
+		if got := storeStates(t, s)["d"]; got.State != history.StateTooMuch {
+			t.Errorf("60 rows with five new names each: state %q, want too_much", got.State)
 		}
 	})
 	t.Run("a row is as big as the limit assumes", func(t *testing.T) {
@@ -719,8 +776,44 @@ func TestUsageStoreLimits(t *testing.T) {
 	})
 }
 
+// TestUsageStoreMakesRoomForAReconnect: a daemon that comes back before the relay
+// has noticed that its old connection is dead must not stand in its own way.
+func TestUsageStoreMakesRoomForAReconnect(t *testing.T) {
+	s, _ := storeWith(usageLimits{rowsPerMachine: 100, rowsPerRelay: 30, valuesPerMachine: 1000, remember: time.Hour, remembered: 10})
+	old := s.connect("ws", "", hello("d"))
+	s.take(old, usageRows("s", 20, whole), nil)
+	now := s.connect("ws", "", hello("d"))
+	s.take(now, usageRows("s", 20, whole), nil)
+	if got := storeStates(t, s)["d"]; got.State != history.StateIncluded || got.Totals["s"] != 19 {
+		t.Errorf("connected again: %+v, want included with 19", got)
+	}
+	s.take(old, usageRows("s", 5, nil), nil)
+	s.disconnect(old)
+	if got := storeStates(t, s)["d"]; got.State != history.StateIncluded || got.Totals["s"] != 19 {
+		t.Errorf("after the old connection ended: %+v, want included with 19", got)
+	}
+	s.disconnect(now)
+	if s.size != 0 {
+		t.Errorf("without a connection the store counts %d, want 0", s.size)
+	}
+}
+
+// TestUsageStoreAnswerIsASnapshot: an answer is calculated without the lock, so
+// what comes in meanwhile must not reach the rows it reads.
+func TestUsageStoreAnswerIsASnapshot(t *testing.T) {
+	s, _ := storeWith(defaultUsageLimits())
+	l := s.connect("ws", "", hello("d"))
+	s.take(l, usageRows("s", 5, whole), nil)
+	found := s.list("ws", func(string) bool { return false })
+	s.take(l, usageRows("s", 5, func(u *relay.UsageLog) { u.Log = "another" }), nil)
+	s.take(l, usageRows("s", 7, nil), nil)
+	if logs := found[0].logs; len(logs) != 1 || len(logs["proj"]) != 5 {
+		t.Errorf("the answer reads %d logs and %d rows of the first, want 1 and 5", len(logs), len(logs["proj"]))
+	}
+}
+
 func TestUsageStoreForgetsMachines(t *testing.T) {
-	s, now := storeWith(usageLimits{rowsPerMachine: 100, rowsPerRelay: 1000, remember: 30 * 24 * time.Hour, remembered: 2})
+	s, now := storeWith(usageLimits{rowsPerMachine: 100, rowsPerRelay: 1000, valuesPerMachine: 1000, remember: 30 * 24 * time.Hour, remembered: 2})
 	s.disconnect(s.connect("ws", "", hello("a")))
 	left := now.Unix()
 	*now = now.Add(30 * 24 * time.Hour)
@@ -743,6 +836,30 @@ func TestUsageStoreForgetsMachines(t *testing.T) {
 	got := storeStates(t, s)
 	if len(got) != 3 || got["1st"].State != "" || got["here"].State != history.StateLoading {
 		t.Errorf("with at most 2 remembered: %+v, want here, 2nd and 3rd", got)
+	}
+
+	*now = now.Add(time.Second)
+	for i := range 5 {
+		s.disconnect(s.connect("other", "", hello(fmt.Sprint("o", i))))
+	}
+	if got := storeStates(t, s); len(got) != 3 {
+		t.Errorf("after machines left another workspace: %+v, want the same three", got)
+	}
+}
+
+// TestUsageStoreRemembersLittle: what a daemon calls itself does not decide how
+// much the relay keeps of it once it is gone.
+func TestUsageStoreRemembersLittle(t *testing.T) {
+	s, _ := storeWith(defaultUsageLimits())
+	long := strings.Repeat("ä", 5000)
+	h := hello("d")
+	h.DaemonLabel = long
+	s.disconnect(s.connect("ws", "", h))
+	s.disconnect(s.connect("ws", "", hello(long)))
+	got := storeStates(t, s)
+	if len(got) != 1 || len(got["d"].DaemonLabel) > 300 || !strings.HasPrefix(long, got["d"].DaemonLabel) {
+		t.Errorf("remembered %d machines, d with a label of %d bytes: want only d, with the beginning of its label",
+			len(got), len(got["d"].DaemonLabel))
 	}
 }
 
@@ -769,6 +886,9 @@ func TestUsageStoreRefusesDamagedParts(t *testing.T) {
 		"a short column":          func(u *relay.UsageLog) { u.Rows.Cost = u.Rows.Cost[:1] },
 		"a name it does not list": func(u *relay.UsageLog) { u.Rows.Session[1] = 3 },
 		"a negative name":         func(u *relay.UsageLog) { u.Rows.Project[1] = -1 },
+		// Added up, such values are infinite, and JSON has no infinity.
+		"a cost beyond measure": func(u *relay.UsageLog) { u.Rows.Cost[0], u.Rows.Cost[1] = -1.5e308, 1.5e308 },
+		"a CO2 beyond measure":  func(u *relay.UsageLog) { u.Rows.CO2Grams[1] = 1.5e308 },
 	}
 	for name, damage := range damaged {
 		t.Run(name, func(t *testing.T) {
@@ -796,6 +916,18 @@ func TestUsageStoreRefusesDamagedParts(t *testing.T) {
 		r.waitFor(t, token, storeTotal, "included", hasState("d", history.StateIncluded))
 		sendFrame(t, c, map[string]any{"type": relay.MsgUsageLog, "rows": map[string]any{"ts": "soon"}})
 		r.waitFor(t, token, storeTotal, "loading", hasState("d", history.StateLoading))
+	})
+	t.Run("the daemon does not decide how long the log line is", func(t *testing.T) {
+		var lines strings.Builder
+		log.SetOutput(&lines)
+		defer log.SetOutput(os.Stderr)
+		s, _ := storeWith(defaultUsageLimits())
+		var u relay.UsageLog
+		err := json.Unmarshal([]byte(`{"rows":{"ts":[`+strings.Repeat("9", 100_000)+`]}}`), &u)
+		s.take(s.connect("ws", "", hello("d")), u, err)
+		if n := lines.Len(); n == 0 || n > 500 {
+			t.Errorf("a number of 100,000 digits made a log line of %d bytes, want one of at most 500", n)
+		}
 	})
 }
 

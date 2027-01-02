@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -78,6 +79,7 @@ type fakeUsageLog struct {
 	rows   []outbound.UsageRow
 	fail   error
 	opened int
+	onRead func() // called by each read
 }
 
 func (l *fakeUsageLog) add(n int) {
@@ -110,6 +112,9 @@ type fakeUsageReader struct {
 func (r *fakeUsageReader) Next(max int) (outbound.UsageLogPart, error) {
 	r.log.mu.Lock()
 	defer r.log.mu.Unlock()
+	if r.log.onRead != nil {
+		r.log.onRead()
+	}
 	if err := r.log.fail; err != nil {
 		r.log.fail = nil
 		return outbound.UsageLogPart{}, err
@@ -253,6 +258,67 @@ func TestForwarderReopensUsageLogAfterError(t *testing.T) {
 			got.read(t, tr, "the log again", (*received).complete)
 			got.inOrder(t, 5)
 		})
+	}
+}
+
+// TestUsageLogSenderWaitsLonger: each try sends the log from its first row on, so
+// a file that stays unreadable must not make that happen every minute.
+func TestUsageLogSenderWaitsLonger(t *testing.T) {
+	log := &fakeUsageLog{}
+	s := &usageLogSender{source: log}
+	fail := func() {
+		log.fail = errors.New("disk")
+		if _, err := s.next(); err == nil {
+			t.Fatal("the read did not fail")
+		}
+	}
+	for i, want := range []time.Duration{1, 2, 4, 8, 16, 32, 64, 64} {
+		fail()
+		if got := s.pause(time.Minute); got != want*time.Minute {
+			t.Errorf("after failure %d: pause %s, want %s", i+1, got, want*time.Minute)
+		}
+	}
+	if u, err := s.next(); err != nil || !u.Complete {
+		t.Fatalf("the log again: %+v, %v", u, err)
+	}
+	fail()
+	if got := s.pause(time.Minute); got != time.Minute {
+		t.Errorf("after the relay had the log: pause %s, want a minute again", got)
+	}
+}
+
+// TestForwarderSendsNothingAfterItWasStopped: somebody who turns the switch off
+// during the first transfer has stopped it. Each round stops it at a part, where
+// the next one is due at once.
+func TestForwarderSendsNothingAfterItWasStopped(t *testing.T) {
+	tr := newUsageTestRelay(t)
+	go func() { // the relay stops reading when nobody takes what it got
+		for {
+			select {
+			case <-tr.frames:
+			case <-tr.conns:
+			case <-t.Context().Done():
+				return
+			}
+		}
+	}()
+	late := 0
+	for range 20 {
+		log := &fakeUsageLog{}
+		log.add(50 * maxUsageLogRows)
+		ctx, stop := context.WithCancel(t.Context())
+		reads := 0
+		log.onRead = func() {
+			if reads++; reads == 3 {
+				stop()
+			}
+		}
+		f := NewForwarder(tr.url, Identity{DaemonID: "d1"}, ForwarderDeps{Push: newFakeBroadcaster(), UsageLog: log})
+		f.Run(ctx)
+		late += reads - 3
+	}
+	if late != 0 {
+		t.Errorf("%d parts were read after the forwarder was stopped, want none", late)
 	}
 }
 

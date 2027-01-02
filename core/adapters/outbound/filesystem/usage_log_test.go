@@ -203,7 +203,7 @@ func TestCostSeriesOfEqualsTheFiles(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				got, err := CostSeriesOf(q, logs)
+				got, err := CostSeriesOf(q, logs, 1_000_000)
 				if err != nil {
 					t.Fatal(err)
 				}

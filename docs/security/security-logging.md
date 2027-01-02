@@ -18,7 +18,7 @@ excerpt can go with a report, as [SECURITY.md](../../SECURITY.md) describes.
 | Relay `irrlichtrelay` | Standard error. With `relay.sh`, systemd collects it. | Plain text lines |
 
 The app discards the output of a daemon it starts
-(`platforms/macos/Irrlicht/Managers/DaemonManager.swift:217`), so `events.log`
+(`platforms/macos/Irrlicht/Managers/DaemonManager.swift:225`), so `events.log`
 is the only record of that daemon.
 
 ## Rotation and retention
@@ -87,8 +87,8 @@ Event types are the `event_type` field in `events.log`.
 | Publishing starts or stops | `relay-publish`, with the relay address, this daemon's name and id, and whether the history is shared | `core/adapters/outbound/relay/controller.go:155`, line 122 |
 | The relay rejects the daemon's token | `relay-forwarder`, as an error | `core/adapters/outbound/relay/forwarder.go:220` |
 | A relay without tokens refuses a host name it does not know | Relay log, with the caller's address and the name, at a limited rate. The daemon's `relay-forwarder` error carries the relay's answer. | `core/cmd/irrlichtrelay/hostcheck.go:35`, `core/adapters/outbound/relay/forwarder.go:347` |
-| The switch for sharing the history cannot be read or kept, or a request to turn it on is not followed | `relay-publish`, as an error | `core/adapters/outbound/relay/history_switch.go:48`, line 96; `core/adapters/outbound/relay/controller.go:82` |
-| The relay refuses a part of a daemon's history, or a history over the limit | Relay log, with the reason or the counts, without a name | `core/cmd/irrlichtrelay/usage_store.go:144`, line 160 |
+| The switch for sharing the history cannot be read or kept, or a request to turn it on is not followed | `relay-publish`, as an error | `core/adapters/outbound/relay/history_switch.go:48`, line 97; `core/adapters/outbound/relay/controller.go:82` |
+| The relay refuses a part of a daemon's history, or a history over the limit | Relay log, with the reason or the counts, without a name | `core/cmd/irrlichtrelay/usage_store.go:166`, line 185 |
 | The relay starts with tokens on | Relay log, with the number of tokens | `core/cmd/irrlichtrelay/serve.go:44` |
 | The relay listens beyond loopback without tokens, or refuses to | Relay log: a warning with `--allow-unauthenticated`, else the reason it did not start | `core/cmd/irrlichtrelay/serve_flags.go:136`, `core/cmd/irrlichtrelay/serve.go:163` |
 | Too many connections | Relay log, with the caller's address, at a limited rate | `core/cmd/irrlichtrelay/hub_admission.go:211` |

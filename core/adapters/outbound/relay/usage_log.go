@@ -2,6 +2,7 @@ package relay
 
 import (
 	"fmt"
+	"time"
 
 	"irrlicht/core/ports/outbound"
 )
@@ -105,6 +106,11 @@ func (u UsageLog) Part() (outbound.UsageLogPart, error) {
 				return part, fmt.Errorf("usage_log: name %d of %d", at, len(u.Names))
 			}
 		}
+		for _, v := range []float64{c.Cost[i], c.CO2Grams[i]} {
+			if v < -maxUsageValue || v > maxUsageValue {
+				return part, fmt.Errorf("usage_log: a value of %g", v)
+			}
+		}
 		part.Rows[i] = outbound.UsageRow{
 			TS:        c.TS[i],
 			Project:   u.Names[c.Project[i]],
@@ -123,12 +129,22 @@ func (u UsageLog) Part() (outbound.UsageLogPart, error) {
 	return part, nil
 }
 
+// maxUsageValue bounds a row's cost and CO2, so that no sum of them overflows.
+const maxUsageValue = 1e15
+
 // usageLogSender turns the cost log into the frames of one connection. Not safe
 // for concurrent use.
 type usageLogSender struct {
 	source   outbound.UsageLogSource
 	reader   outbound.UsageLogReader // nil: the next frame opens the log
 	complete bool                    // the relay was told that it has the log
+	failed   int                     // how often reading failed since it last had it
+}
+
+// pause is how long to wait after a failed read. It doubles with each failure, up
+// to 64 times every: each try sends the log from its first row on.
+func (s *usageLogSender) pause(every time.Duration) time.Duration {
+	return every << min(max(s.failed-1, 0), 6)
 }
 
 // next returns the next frame, or nil when there is nothing to send for now.
@@ -145,6 +161,7 @@ func (s *usageLogSender) next() (*UsageLog, error) {
 	part, err := s.reader.Next(maxUsageLogRows)
 	if err != nil {
 		s.reader = nil
+		s.failed++
 		return &UsageLog{Type: MsgUsageLog, Start: true}, err
 	}
 	u := newUsageLog(part)
@@ -155,6 +172,7 @@ func (s *usageLogSender) next() (*UsageLog, error) {
 		}
 		u.Complete = true
 		s.complete = true
+		s.failed = 0
 	}
 	return &u, nil
 }

@@ -41,8 +41,8 @@ type HistorySwitch struct {
 	on bool
 }
 
-// LoadHistorySwitch reads the switch: IRRLICHT_RELAY_HISTORY if it is set, else
-// the choice kept in dir, else on. A value that cannot be read means off, and
+// LoadHistorySwitch reads the switch. It is off if IRRLICHT_RELAY_HISTORY or the
+// choice kept in dir says so, else on. A value that cannot be read means off, and
 // the log says so: whoever wrote it meant something, and history that was sent
 // cannot be taken back. logger may be nil.
 func LoadHistorySwitch(dir string, logger outbound.Logger) *HistorySwitch {
@@ -52,9 +52,10 @@ func LoadHistorySwitch(dir string, logger outbound.Logger) *HistorySwitch {
 		if err != nil {
 			s.logError(fmt.Sprintf("%s=%q is neither 1 nor 0: history is not shared", envRelayHistory, v))
 		}
-		s.on = err == nil && on
-		s.locked = !s.on
-		return s
+		if err != nil || !on {
+			s.locked = true
+			return s
+		}
 	}
 	on, err := readHistorySwitch(s.path)
 	if err != nil {

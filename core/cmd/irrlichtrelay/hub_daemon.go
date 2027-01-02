@@ -40,9 +40,9 @@ func (h *hub) serveDaemon(conn *websocket.Conn, hello relay.Hello, tokenID, work
 	defer close(done)
 	go h.daemonWritePump(conn, done, tokenID)
 
-	conn.SetReadDeadline(time.Now().Add(pongTimeout))
+	conn.SetReadDeadline(time.Now().Add(h.daemonTimeout))
 	conn.SetPongHandler(func(string) error {
-		conn.SetReadDeadline(time.Now().Add(pongTimeout))
+		conn.SetReadDeadline(time.Now().Add(h.daemonTimeout))
 		return nil
 	})
 	for {
@@ -50,6 +50,9 @@ func (h *hub) serveDaemon(conn *websocket.Conn, hello relay.Hello, tokenID, work
 		if err != nil {
 			return
 		}
+		// A frame is a sign of life like a pong. On a slow line the pong waits
+		// behind the usage log in the daemon's send buffer.
+		conn.SetReadDeadline(time.Now().Add(h.daemonTimeout))
 		if h.closeIfRevoked(conn, tokenID) {
 			return
 		}

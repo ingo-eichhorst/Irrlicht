@@ -15,6 +15,7 @@ final class DaemonManager: ObservableObject {
     /// Bounded "PUT publish config once the daemon answers" task (issue #722),
     /// tracked so it can be cancelled on stop and never overlaps itself.
     private var publishSyncTask: Task<Void, Never>?
+    private var publishTask: Task<Void, Never>?
     private var restartCount = 0
     private let maxRestartDelay: TimeInterval = 30
 
@@ -129,6 +130,10 @@ final class DaemonManager: ObservableObject {
     /// single dropped request must not strand the daemon in the wrong publish
     /// state — nothing else re-pushes the config until the next settings change.
     ///
+    /// Configs arrive in the order of the changes: each one waits for the one
+    /// before it, which then tries no further. A late retry would otherwise turn
+    /// on again what the user has just turned off (#2385).
+    ///
     /// The UserDefaults flags are read on the main actor (cheap), but the
     /// Keychain token read and the network call run on a detached task: Keychain
     /// access can be slow, and blocking the main actor on it would stutter the
@@ -139,12 +144,15 @@ final class DaemonManager: ObservableObject {
         let url = relayURL
         let publisher = publisher
         let keychain = keychain
-        Task.detached {
+        let previous = publishTask
+        previous?.cancel()
+        publishTask = Task.detached {
+            await previous?.value
             let token = keychain.get(account: "relayToken")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let config = PublishClient.Config(enabled: enabled, url: url, token: token, history: history)
             for attempt in 0..<3 {
-                if await publisher.publish(config) {
+                if await publisher.publish(config) || Task.isCancelled {
                     return
                 }
                 if attempt < 2 { try? await Task.sleep(nanoseconds: 300_000_000) }

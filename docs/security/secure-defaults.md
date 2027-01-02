@@ -70,8 +70,8 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 
 | Default | Value | Set in | Pinned by |
 |---|---|---|---|
-| Address of a daemon the app starts | `127.0.0.1` | `platforms/macos/Irrlicht/Managers/DaemonManager.swift:225` | `testBundledDaemonURLNilInTestHost` (`platforms/macos/Tests/DaemonManagerTests.swift:132`) checks it on the process the app asks for |
-| Relay settings inherited from the environment | Removed before the daemon starts | `platforms/macos/Irrlicht/Managers/DaemonManager.swift:106` | `testBuildDaemonEnvStripsInheritedRelayVars` (`platforms/macos/Tests/DaemonManagerTests.swift:55`) |
+| Address of a daemon the app starts | `127.0.0.1` | `platforms/macos/Irrlicht/Managers/DaemonManager.swift:233` | `testBundledDaemonURLNilInTestHost` (`platforms/macos/Tests/DaemonManagerTests.swift:161`) checks it on the process the app asks for |
+| Relay settings inherited from the environment | Removed before the daemon starts | `platforms/macos/Irrlicht/Managers/DaemonManager.swift:107` | `testBuildDaemonEnvStripsInheritedRelayVars` (`platforms/macos/Tests/DaemonManagerTests.swift:55`) |
 | Reading from a relay, and publishing to one | Both off | `platforms/macos/Irrlicht/Managers/SessionManager.swift:407`, line 409 | None |
 | *Share history* when publishing | Not set, which leaves it to the daemon: on | `platforms/macos/Irrlicht/Managers/PublishClient.swift:60` | `testHistoryChoiceIsSentOnlyOnceTheUserMadeOne` (`platforms/macos/Tests/PublishClientTests.swift:34`) |
 | Relay token | In the Keychain, on this device only | `platforms/macos/Irrlicht/Managers/KeychainStore.swift:242` | The attribute check in `platforms/macos/Tests/SystemKeychainBackendAttributeTests.swift:39` |
@@ -92,7 +92,7 @@ These are the defaults of `irrlichtrelay serve` started by hand.
 | Connections | 256 in total, 32 per address | `core/cmd/irrlichtrelay/hub_admission.go:30` | `TestRelayRejectsOverGlobalCap` (`core/cmd/irrlichtrelay/caps_test.go:56`) and `TestRelayRejectsOverPerIPCap` (line 68) pin the behaviour, `TestServeFlagDefaults` the numbers |
 | Message size from a client | 1 MiB at most | `core/cmd/irrlichtrelay/hub_admission.go:30` | `TestRelayRejectsOversizedFrame` (`core/cmd/irrlichtrelay/caps_test.go:150`) pins the behaviour, `TestServeFlagDefaults` the number |
 | Stored tokens | Hashed, file `0600` | `core/cmd/irrlichtrelay/tokens.go:85` | `TestTokensFileHashedAtRest` (`core/cmd/irrlichtrelay/tokens_test.go:95`), `TestTokensFileMode0600` (line 116) |
-| History kept for the daemons | In memory only; 300,000 rows per machine, 1,000,000 in total | `core/cmd/irrlichtrelay/usage_store.go:29` | `TestRelayHistoryIsNeverOnDisk` (`core/cmd/irrlichtrelay/usage_log_test.go:915`) and `TestUsageStoreLimits` (line 668) pin the behaviour, not the numbers |
+| History kept for the daemons | In memory only; 300,000 rows per machine, 1,000,000 in total, and 5,000,000 values for one machine in an answer | `core/cmd/irrlichtrelay/usage_store.go:34` | `TestRelayHistoryIsNeverOnDisk` (`core/cmd/irrlichtrelay/usage_log_test.go:1047`) and `TestUsageStoreLimits` (line 687) pin the behaviour, not the numbers |
 | Phone notifications | Off while tokens are off | `core/cmd/irrlichtrelay/push_handlers.go:142` | `TestPushRequiresAuthGuard` (`core/cmd/irrlichtrelay/push_handlers_test.go:161`) |
 | Host names answered without tokens | Loopback, the `--addr` host, the address a request arrives on, and the hosts in `--origin-allowlist` and `--public-url`. With tokens on, any name. | `core/cmd/irrlichtrelay/hostcheck.go:18` | `TestRelayServesKnownHostsOnly` (`core/cmd/irrlichtrelay/hostcheck_live_test.go:81`), `TestRelayWithTokensServesAnyHost` (line 138), `TestHostPolicyAllows` (`core/adapters/outbound/httputil/hostpolicy_test.go:13`) |
 

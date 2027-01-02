@@ -12,6 +12,7 @@
 #   S5  a request without the field turns sharing on again
 #   S6  an unreadable value in a request read as on
 #   S7  a changed switch that leaves the old connection open
+#   S8  a start variable of 1 that overrules a kept "off"
 # Phase 2 — what the daemon sends (relay/forwarder.go, usage_log.go, filesystem)
 #   D1  history sent to a relay that did not say it takes it
 #   D2  the whole log sent before a waiting live event
@@ -19,6 +20,8 @@
 #   D4  a line that is still being written counted as read
 #   D5  a replaced file read on from the old position
 #   D6  a new column of the cost log that nobody decided about
+#   D7  a stopped forwarder that sends on
+#   D8  a log that cannot be read sent again every minute
 # Phase 3 — what the relay keeps (irrlichtrelay/usage_store.go)
 #   R1  a half-sent log shown as complete
 #   R2  a log that is opened again added to the old rows
@@ -32,12 +35,22 @@
 #   R10 a machine that left not named any more
 #   R11 what daemons sent written to the data folder
 #   R12 what daemons sent written to the log
+#   R13 a daemon dropped while its log comes in
+#   R14 no room for a daemon that connects again
+#   R15 an answer that reads rows while others come in
+#   R16 values that add up to infinity
+#   R17 no limit for one calculation
+#   R18 no limit for the label of a machine that left
+#   R19 short names not counted
+#   R20 a log line as long as the daemon likes
+#   R21 remembered machines pushed out by another workspace
 # Phase 4 — who gets which answer (irrlichtrelay, inbound/history)
 #   A1  every caller answered from one workspace
 #   A2  the route open without a token
 #   A3  the answer readable for any website
 #   A4  an unknown parameter ignored
 #   A5  a chart answered whose values cannot be added up
+#   A6  an answer that JSON cannot hold sent as an empty success
 #
 # Shape follows tools/lib/kimi-plan-quota-mutations_test.sh: tools/mutate.sh applies
 # each mutation and restores byte-for-byte without touching git.
@@ -142,14 +155,15 @@ RELAY_PKG="./core/adapters/outbound/relay/"
 FILES_PKG="./core/adapters/outbound/filesystem/"
 DAEMON_PKG="./core/cmd/irrlichd/"
 HUB_PKG="./core/cmd/irrlichtrelay/"
+HISTORY_PKG="./core/adapters/inbound/history/"
 
 # ── Phase 1 ───────────────────────────────────────────────────────────────────
 
 assert_go_test_goes_red \
   "S1 reading an unreadable variable as on reddens the start-value table" \
   "$SWITCH_GO" \
-  $'\t\ts.on = err == nil && on\n\t\ts.locked' \
-  $'\t\ts.on = err != nil || on // mutated: unreadable means on (#2385 fixture)\n\t\ts.locked' \
+  $'\t\tif err != nil || !on {\n' \
+  $'\t\tif err == nil && !on { // mutated: unreadable means on (#2385 fixture)\n' \
   "$RELAY_PKG" \
   "TestHistorySwitchStartValue" \
   'on = true, want false'
@@ -208,6 +222,15 @@ assert_go_test_goes_red \
   "TestPublishControllerSharesHistoryByDefault" \
   'no new connection within'
 
+assert_go_test_goes_red \
+  "S8 a variable that overrules the kept choice reddens the start-value table" \
+  "$SWITCH_GO" \
+  $'\t\tif err != nil || !on {\n\t\t\ts.locked = true\n\t\t\treturn s\n\t\t}\n' \
+  $'\t\ts.on = err == nil && on // mutated: 1 overrules a kept off (#2385 fixture)\n\t\ts.locked = !s.on\n\t\treturn s\n' \
+  "$RELAY_PKG" \
+  "TestHistorySwitchStartValue" \
+  'kept_off_wins_over_environment_1'
+
 # ── Phase 2 ───────────────────────────────────────────────────────────────────
 
 assert_go_test_goes_red \
@@ -253,7 +276,7 @@ assert_go_test_goes_red \
   $'return now.Size() >= m.offset // mutated: identity ignored (#2385 fixture)' \
   "$FILES_PKG" \
   "TestUsageLogReaderNoticesARewrittenLog" \
-  'want ErrUsageLogRewritten'
+  'want errUsageLogRewritten'
 
 assert_go_test_goes_red \
   "D6 a new column of the cost log reddens the column list" \
@@ -263,6 +286,24 @@ assert_go_test_goes_red \
   "$FILES_PKG" \
   "TestUsageRowHasEveryColumn" \
   'snapshotRow.MutatedColumn: shared=false, listed as not shared=false'
+
+assert_go_test_goes_red \
+  "D7 a stopped forwarder that sends on reddens the stop test" \
+  "$FORWARDER_GO" \
+  $'\t\t\tif err := ctx.Err(); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tvar wait' \
+  $'\t\t\t// mutated: stopped or not (#2385 fixture)\n\t\t\tvar wait' \
+  "$RELAY_PKG" \
+  "TestForwarderSendsNothingAfterItWasStopped" \
+  'after the forwarder was stopped, want none'
+
+assert_go_test_goes_red \
+  "D8 a pause that does not grow reddens the pause test" \
+  "$SENDER_GO" \
+  $'\treturn every << min(max(s.failed-1, 0), 6)\n' \
+  $'\treturn every // mutated: the same pause (#2385 fixture)\n' \
+  "$RELAY_PKG" \
+  "TestUsageLogSenderWaitsLonger" \
+  'after failure 2'
 
 # ── Phase 3 ───────────────────────────────────────────────────────────────────
 
@@ -374,6 +415,87 @@ assert_go_test_goes_red \
   "TestRelayHistoryIsNeverOnDisk" \
   'the relay'\''s log contains the project name'
 
+assert_go_test_goes_red \
+  "R13 frames that are no sign of life redden the slow-line test" \
+  "$HUB_GO" \
+  $'\t\tconn.SetReadDeadline(time.Now().Add(h.daemonTimeout))\n\t\tif h.closeIfRevoked' \
+  $'\t\t// mutated: only a pong counts (#2385 fixture)\n\t\tif h.closeIfRevoked' \
+  "$HUB_PKG" \
+  "TestRelayKeepsADaemonThatSends" \
+  'while frames came'
+
+assert_go_test_goes_red \
+  "R14 rows of a dead connection that take the room redden the reconnect test" \
+  "$STORE_GO" \
+  $'\t\ts.dropReplacedLocked(l)\n' \
+  $'\t\t// mutated: no room is made (#2385 fixture)\n' \
+  "$HUB_PKG" \
+  "TestUsageStoreMakesRoomForAReconnect" \
+  'connected again'
+
+assert_go_test_goes_red \
+  "R15 an answer that reads the live map reddens the snapshot test" \
+  "$STORE_GO" \
+  $'maps.Clone(live.logs)' \
+  $'map[string][]outbound.UsageRow(live.logs) /* mutated: not a copy (#2385 fixture) */; _ = maps.Clone(f.logs)' \
+  "$HUB_PKG" \
+  "TestUsageStoreAnswerIsASnapshot" \
+  'the answer reads 2 logs'
+
+assert_go_test_goes_red \
+  "R16 values of any size redden the damaged-part table" \
+  "$SENDER_GO" \
+  $' || v > maxUsageValue {' \
+  $' { // mutated: no upper bound (#2385 fixture)' \
+  "$HUB_PKG" \
+  "TestUsageStoreRefusesDamagedParts" \
+  'rows are missing'
+
+assert_go_test_goes_red \
+  "R17 a calculation of any size reddens the limits test" \
+  "$READER_GO" \
+  $'> maxValues/max(len(starts), 1) {' \
+  $'> maxValues && len(starts) > 0 { // mutated: buckets do not count (#2385 fixture)' \
+  "$HUB_PKG" \
+  "TestUsageStoreLimits" \
+  'buckets for one and for two names'
+
+assert_go_test_goes_red \
+  "R18 a remembered label of any length reddens the label test" \
+  "$STORE_GO" \
+  $'min(len(m.label), rememberedNameBytes)' \
+  $'len(m.label) /* mutated: whole (#2385 fixture) */' \
+  "$HUB_PKG" \
+  "TestUsageStoreRemembersLittle" \
+  'with the beginning of its label'
+
+assert_go_test_goes_red \
+  "R19 short names that cost nothing redden the limits test" \
+  "$STORE_GO" \
+  $'len(name) + usageNameBytes' \
+  $'len(name) /* mutated: the length only (#2385 fixture) */' \
+  "$HUB_PKG" \
+  "TestUsageStoreLimits" \
+  'five new names each'
+
+assert_go_test_goes_red \
+  "R20 an error of any length in the log reddens the log test" \
+  "$STORE_GO" \
+  $'is not shown: %.200s", err)' \
+  $'is not shown: %s", err) // mutated: whole (#2385 fixture)' \
+  "$HUB_PKG" \
+  "TestUsageStoreRefusesDamagedParts" \
+  'made a log line of'
+
+assert_go_test_goes_red \
+  "R21 a limit that all workspaces share reddens the forget test" \
+  "$STORE_GO" \
+  $'\t\tkept := 0\n\t\tfor _, id := range left {\n' \
+  $'\t\tkept := 0\n\t\tif len(s.workspaces) > 1 { // mutated: others take the places (#2385 fixture)\n\t\t\tkept = s.limits.remembered\n\t\t}\n\t\tfor _, id := range left {\n' \
+  "$HUB_PKG" \
+  "TestUsageStoreForgetsMachines" \
+  'after machines left another workspace'
+
 # ── Phase 4 ───────────────────────────────────────────────────────────────────
 
 assert_go_test_goes_red \
@@ -420,6 +542,15 @@ assert_go_test_goes_red \
   "$HUB_PKG" \
   "TestRelayHistoryRoute" \
   'want 400 naming'
+
+assert_go_test_goes_red \
+  "A6 an answer that JSON cannot hold sent as 200 reddens its test" \
+  "$BY_MACHINE_GO" \
+  $'\t\tbody, err := json.Marshal(resp)\n\t\tif err != nil {\n' \
+  $'\t\tbody, err := json.Marshal(resp)\n\t\tif false { // mutated: nobody looks (#2385 fixture)\n' \
+  "$HISTORY_PKG" \
+  "TestByMachineSaysThatItCannotAnswer" \
+  'want 500 and a text'
 
 if [[ $fails -gt 0 ]]; then
   echo "relay-history-mutations: $fails mutation(s) did not behave as required" >&2

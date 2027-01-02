@@ -89,8 +89,13 @@ func ByMachine(calculate func(r *http.Request, query outbound.SeriesQuery) ([]Ma
 		}
 		resp.Start, resp.End = query.Start, query.End
 		resp.BucketSeconds, resp.BucketStarts = query.Buckets()
+		body, err := json.Marshal(resp)
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(resp)
+		_, _ = w.Write(body)
 	}
 }
 

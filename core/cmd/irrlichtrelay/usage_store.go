@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,28 +18,40 @@ import (
 
 // usageLimits bounds what the relay keeps of the daemons' cost logs.
 type usageLimits struct {
-	// rowsPerMachine and rowsPerRelay count rows. Names count too, by their
-	// length (see usageRowBytes), so both bound the memory in use.
+	// rowsPerMachine and rowsPerRelay count rows. Names count too, by what they
+	// take (see usageRowBytes), so both bound the memory in use.
 	rowsPerMachine int
 	rowsPerRelay   int
+	// valuesPerMachine bounds the memory of one calculation: the number of
+	// names it is grouped by, times the number of buckets.
+	valuesPerMachine int
 	// remember is how long a machine that left is still named, and remembered
-	// how many such machines there are at most.
+	// how many such machines one workspace has at most.
 	remember   time.Duration
 	remembered int
 }
 
 func defaultUsageLimits() usageLimits {
 	return usageLimits{
-		rowsPerMachine: 300_000,
-		rowsPerRelay:   1_000_000,
-		remember:       30 * 24 * time.Hour,
-		remembered:     1000,
+		rowsPerMachine:   300_000,
+		rowsPerRelay:     1_000_000,
+		valuesPerMachine: 5_000_000,
+		remember:         30 * 24 * time.Hour,
+		remembered:       100,
 	}
 }
 
-// usageRowBytes is the size of an outbound.UsageRow: this many bytes of names
-// count as one row.
-const usageRowBytes = 136
+const (
+	// usageRowBytes is the size of an outbound.UsageRow: this many bytes of names
+	// count as one row.
+	usageRowBytes = 136
+	// usageNameBytes is counted for each name besides its length. It is an
+	// estimate: a full store held 462 bytes for a row with five new short names,
+	// and 141 for a row without (heap after a garbage collection).
+	usageNameBytes = 64
+	// rememberedNameBytes bounds the id and the label of a machine that left.
+	rememberedNameBytes = 256
+)
 
 // usageStore keeps the cost logs of the connected daemons (#2385), by workspace
 // and machine. It is in memory only: nothing here is written to a file, the rows
@@ -48,6 +62,10 @@ const usageRowBytes = 136
 type usageStore struct {
 	limits usageLimits
 	now    func() time.Time
+
+	// calculating is held by the one answer that is being calculated, so that
+	// many requests at once do not add up their memory.
+	calculating sync.Mutex
 
 	mu         sync.Mutex
 	workspaces map[string]map[string]*usageMachine // workspace → daemon_id
@@ -111,6 +129,9 @@ func (s *usageStore) disconnect(l *usageLink) {
 	m := s.workspaces[l.workspace][l.daemonID]
 	m.links = slices.DeleteFunc(m.links, func(other *usageLink) bool { return other == l })
 	m.lastContact = s.now()
+	if len(m.links) == 0 {
+		m.label = strings.Clone(strings.ToValidUTF8(m.label[:min(len(m.label), rememberedNameBytes)], ""))
+	}
 	s.forgetLocked()
 }
 
@@ -141,7 +162,8 @@ func (s *usageStore) take(l *usageLink, frame relay.UsageLog, decodeErr error) {
 	if err != nil {
 		s.clearLocked(l)
 		if !l.refused {
-			log.Printf("relay: refused a part of a daemon's usage log, its history is not shown: %v", err)
+			// The error may repeat a value from the frame, of any length.
+			log.Printf("relay: refused a part of a daemon's usage log, its history is not shown: %.200s", err)
 		}
 		l.refused = true
 		return
@@ -156,6 +178,9 @@ func (s *usageStore) take(l *usageLink, frame relay.UsageLog, decodeErr error) {
 	before := l.size
 	l.add(part)
 	s.size += l.size - before
+	if s.size > s.limits.rowsPerRelay {
+		s.dropReplacedLocked(l)
+	}
 	if l.size > s.limits.rowsPerMachine || s.size > s.limits.rowsPerRelay {
 		log.Printf("relay: a daemon's usage log goes over the limit, its history is not shown (%d of %d, relay %d of %d)",
 			l.size, s.limits.rowsPerMachine, s.size, s.limits.rowsPerRelay)
@@ -166,6 +191,18 @@ func (s *usageStore) take(l *usageLink, frame relay.UsageLog, decodeErr error) {
 	l.complete = l.complete || frame.Complete
 }
 
+// dropReplacedLocked makes room by dropping the rows of the older connections of
+// l's machine. One of them would answer only if l's token is withdrawn.
+func (s *usageStore) dropReplacedLocked(l *usageLink) {
+	for _, older := range s.workspaces[l.workspace][l.daemonID].links {
+		if older == l {
+			return
+		}
+		s.clearLocked(older)
+		older.tooMuch = true
+	}
+}
+
 // add appends the rows, with each name stored once.
 func (l *usageLink) add(part outbound.UsageLogPart) {
 	nameBytes := 0
@@ -174,7 +211,7 @@ func (l *usageLink) add(part outbound.UsageLogPart) {
 		if !ok {
 			kept = name
 			l.names[name] = name
-			nameBytes += len(name)
+			nameBytes += len(name) + usageNameBytes
 		}
 		return kept
 	}
@@ -215,15 +252,30 @@ func (s *usageStore) answer(workspace string, query outbound.SeriesQuery, revoke
 	machines := make([]history.Machine, 0, len(found))
 	for _, f := range found {
 		if f.State == history.StateIncluded {
-			series, err := filesystem.CostSeriesOf(query, f.logs)
-			if err != nil {
+			if err := s.calculate(query, &f); err != nil {
 				return nil, err
 			}
-			f.SetValues(series)
 		}
 		machines = append(machines, f.Machine)
 	}
 	return machines, nil
+}
+
+// calculate fills in the machine's values, or the state "too_much" when the query
+// has more buckets than fit for the names of this machine.
+func (s *usageStore) calculate(query outbound.SeriesQuery, f *foundMachine) error {
+	s.calculating.Lock()
+	defer s.calculating.Unlock()
+	series, err := filesystem.CostSeriesOf(query, f.logs, s.limits.valuesPerMachine)
+	switch {
+	case errors.Is(err, filesystem.ErrTooManyValues):
+		f.State = history.StateTooMuch
+	case err != nil:
+		return err
+	default:
+		f.SetValues(series)
+	}
+	return nil
 }
 
 // foundMachine is a machine before its values are calculated.
@@ -269,29 +321,30 @@ func (s *usageStore) list(workspace string, revoked func(tokenID string) bool) [
 	return found
 }
 
-// forgetLocked drops the machines that left too long ago, and the longest gone
-// ones while there are too many.
+// forgetLocked drops the machines that left too long ago, and of each workspace
+// the longest gone ones while there are too many.
 func (s *usageStore) forgetLocked() {
-	type gone struct {
-		workspace, daemonID string
-		since               time.Time
-	}
-	var left []gone
+	oldest := s.now().Add(-s.limits.remember)
 	for workspace, machines := range s.workspaces {
+		var left []string
 		for id, m := range machines {
 			if len(m.links) == 0 {
-				left = append(left, gone{workspace, id, m.lastContact})
+				left = append(left, id)
 			}
 		}
-	}
-	sort.Slice(left, func(i, j int) bool { return left[i].since.After(left[j].since) })
-	oldest := s.now().Add(-s.limits.remember)
-	for i, g := range left {
-		if i >= s.limits.remembered || g.since.Before(oldest) {
-			delete(s.workspaces[g.workspace], g.daemonID)
-			if len(s.workspaces[g.workspace]) == 0 {
-				delete(s.workspaces, g.workspace)
+		slices.SortFunc(left, func(a, b string) int {
+			return machines[b].lastContact.Compare(machines[a].lastContact)
+		})
+		kept := 0
+		for _, id := range left {
+			if kept < s.limits.remembered && len(id) <= rememberedNameBytes && !machines[id].lastContact.Before(oldest) {
+				kept++
+				continue
 			}
+			delete(machines, id)
+		}
+		if len(machines) == 0 {
+			delete(s.workspaces, workspace)
 		}
 	}
 }
