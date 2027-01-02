@@ -7,6 +7,7 @@ import (
 	gastownadapter "irrlicht/core/adapters/inbound/orchestrators/gastown"
 	"irrlicht/core/adapters/inbound/orchestrators/workerlist"
 	"irrlicht/core/adapters/outbound/antigravityusage"
+	"irrlicht/core/adapters/outbound/claudeusage"
 	"irrlicht/core/adapters/outbound/copilotaccountapi"
 	"irrlicht/core/adapters/outbound/mistralvibe"
 	"irrlicht/core/adapters/outbound/museaccountapi"
@@ -36,7 +37,8 @@ import (
 // read plus the console.mistral.ai egress), and the GitHub Copilot plan quota
 // (issue #2011 — the read of the GitHub CLI's login plus the api.github.com
 // egress), the Antigravity plan quota (issue #2366 — the run of `agy usage`), and
-// the two for herdr panes (issue #2373 — reading labels, writing session state).
+// the two for herdr panes (issue #2373 — reading labels, writing session state),
+// and Claude's weekly limits per model (issue #2410 — the run of claude).
 //
 // It exists so the composition lives in ONE place (#1383). This list is what
 // IRRLICHT_PERMISSION_MODE=grant-all grants, so it is also the set whose Apply
@@ -65,6 +67,7 @@ func consentCatalog(all []agent.Agent, fx consentEffects) []agent.Agent {
 	for _, api := range fx.RoutedAccounts {
 		catalog = append(catalog, api.provider.declarations(api.Start, api.Stop)...)
 	}
+	catalog = append(catalog, claudeusage.PermissionDeclaration(fx.StartClaudeUsage, fx.StopClaudeUsage))
 	return append(catalog,
 		mistralvibe.PermissionDeclaration(fx.StartMistralVibe, fx.StopMistralVibe),
 		copilotaccountapi.PermissionDeclaration(fx.StartCopilotAccount, fx.StopCopilotAccount),
@@ -92,6 +95,8 @@ type consentEffects struct {
 	StartCopilotAccount, StopCopilotAccount func() error
 	// The Antigravity plan quota (antigravityusage_effects.go).
 	StartAntigravityUsage, StopAntigravityUsage func() error
+	// Claude's weekly limits per model (claudeusage_effects.go).
+	StartClaudeUsage, StopClaudeUsage func() error
 	// RefPrefixes are the label names the herdr permission's text has to name.
 	// That permission has no effect of its own: the sweep and the reporter ask
 	// for it at every tick (herdrpanes.go).
@@ -133,6 +138,7 @@ func declaredConsentCatalog() []agent.Agent {
 		StartMistralVibe: noop, StopMistralVibe: noop,
 		StartCopilotAccount: noop, StopCopilotAccount: noop,
 		StartAntigravityUsage: noop, StopAntigravityUsage: noop,
+		StartClaudeUsage: noop, StopClaudeUsage: noop,
 		RefPrefixes: session.DefaultRefPrefixes(),
 	})
 }

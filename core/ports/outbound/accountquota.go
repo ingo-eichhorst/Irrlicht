@@ -105,7 +105,7 @@ func (c Credential) GoString() string { return "[redacted credential]" }
 // mistralvibe.Session over core/adapters/outbound/chromecookies) implements
 // this same interface under its own browser-session permission. A source that
 // holds no credential, because a program the user installed has the login
-// (antigravityusage.Program, issue #2366), resolves to the zero Credential.
+// (antigravityusage.Program, issue #2366, and claudeusage.Program, issue #2410), resolves to the zero Credential.
 type CredentialResolver interface {
 	Resolve(ctx context.Context) (Credential, error)
 }
@@ -195,7 +195,7 @@ type AccountQuotaRequest struct {
 	// this port has no notion of an anonymous account-quota fetch, and
 	// accountquota.HTTPTransport refuses it. Only a transport that runs a
 	// program instead of sending a request takes the zero Credential, and
-	// ignores it: that program has the login (antigravityusage.Program).
+	// ignores it: that program has the login (antigravityusage.Program, claudeusage.Program).
 	Credential Credential
 	Auth       AuthMethod
 

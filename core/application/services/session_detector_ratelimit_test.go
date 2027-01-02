@@ -1,7 +1,9 @@
 package services_test
 
 import (
+	"slices"
 	"testing"
+	"time"
 
 	"irrlicht/core/application/services"
 	"irrlicht/core/domain/session"
@@ -161,5 +163,52 @@ func TestSetProviderRateLimit_RefusesAReadingOfAProviderTheSessionLeft(t *testin
 	}
 	if !det.SetProviderRateLimit("stayed", session.ProviderZai, reading) {
 		t.Error("the reading was refused on a session that is on the provider")
+	}
+}
+
+// Issue #2410: SetModelLimits is how the sweep for Claude's weekly limits per model
+// puts them on a session.
+
+func modelLimit(name string, percent float64) session.ModelLimit {
+	return session.ModelLimit{Name: name, UsedPercent: percent, WindowMinutes: 10080,
+		ResetsAt: time.Now().Add(time.Hour).Unix(), SampledAt: time.Now().Unix()}
+}
+
+func modelLimitsOf(t *testing.T, repo *mockRepo, id string) []session.ModelLimit {
+	t.Helper()
+	s, err := repo.Load(id)
+	if err != nil || s == nil || s.Metrics == nil {
+		t.Fatalf("load %s: %+v, %v", id, s, err)
+	}
+	return s.Metrics.ModelLimits
+}
+
+// TestSetModelLimits_WritesTheSessionsOwnOnce: of the account's limits only the one for
+// the model the session has now, and no second write for the same.
+func TestSetModelLimits_WritesTheSessionsOwnOnce(t *testing.T) {
+	det, repo, bc := newRateLimitDetector(t)
+	_ = repo.Save(&session.SessionState{SessionID: "s1", Adapter: "claude-code", UpdatedAt: 7,
+		Metrics: &session.SessionMetrics{ModelName: "claude-fable-5-2", RateLimit: metaSnap(4)}})
+	fable, opus := modelLimit("Fable", 9), modelLimit("Opus", 50)
+	for range 2 {
+		det.SetModelLimits("s1", []session.ModelLimit{opus, fable})
+	}
+	if got := modelLimitsOf(t, repo, "s1"); !slices.Equal(got, []session.ModelLimit{fable}) {
+		t.Errorf("limits = %+v, want %+v", got, fable)
+	}
+	if updatedBroadcasts(bc) != 1 {
+		t.Errorf("updated broadcasts = %d, want 1", updatedBroadcasts(bc))
+	}
+	if r := rateLimitOf(t, repo, "s1"); r == nil || len(r.Windows) != 1 || r.Windows[0].UsedPercent != 4 {
+		t.Errorf("the plan's own reading became %+v", r)
+	}
+	if s, _ := repo.Load("s1"); s.UpdatedAt != 7 {
+		t.Errorf("UpdatedAt = %d: a limit is no activity of the session", s.UpdatedAt)
+	}
+	if !det.SetModelLimits("s1", nil) || modelLimitsOf(t, repo, "s1") != nil {
+		t.Error("the limits are still there after they were taken away")
+	}
+	if det.SetModelLimits("s1", nil) || det.SetModelLimits("gone", []session.ModelLimit{fable}) {
+		t.Error("a change was reported where there was none")
 	}
 }

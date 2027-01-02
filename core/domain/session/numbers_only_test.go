@@ -48,6 +48,7 @@ var keptStrings = []string{
 	"Metrics.LastCWD",
 	"Metrics.LastEventType",
 	"Metrics.LastOpenToolNames",
+	"Metrics.ModelLimits.Name",
 	"Metrics.ModelName",
 	"Metrics.OpenBackgroundAgentIDs",
 	"Metrics.PassCWDs",

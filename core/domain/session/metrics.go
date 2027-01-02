@@ -586,6 +586,12 @@ type SessionMetrics struct {
 	// or the projected ETA exceeds the window's ResetsAt.
 	RateLimitForecastEta *int64 `json:"rate_limit_forecast_eta,omitempty"`
 
+	// ModelLimits are the weekly limits the account in RateLimit has for this
+	// session's own model (issue #2410), nil for none. No transcript has them: a
+	// sweep puts them here (SessionDetector.SetModelLimits), and a pass keeps them
+	// while the model is the same (carryForwardModelLimits).
+	ModelLimits []ModelLimit `json:"model_limits,omitempty"`
+
 	// TaskEstimate is the agent's self-reported task progress, parsed from
 	// the most recent in-band marker in its transcript (issue #558). Nil
 	// when the session never emitted a marker.

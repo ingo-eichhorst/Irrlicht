@@ -3,7 +3,7 @@
 // lib/view.test.js checks a built view round-trips through JSON, since the
 // host keeps these values as plain data.
 
-/** One quota window of the bucket shown: label, percent used, bar tone, time to reset. */
+/** One quota window of the bucket shown, or the limit for this session's model, which has its name for a label: label, percent used, bar tone, time to reset. */
 export type IrrlichtPanelWindow = {
   label: string
   usedPercent: number
